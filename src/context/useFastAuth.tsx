@@ -2,9 +2,8 @@ import {
   createContext,
   useContext,
 } from "react";
-import { Account } from "@near-js/accounts";
-import { Provider } from "@near-js/providers";
-import { FastAuthSigner } from "@fast-auth/browser";
+import { Account, Provider } from "near-api-js";
+import { FastAuthSigner } from "@fast-auth/browser-sdk";
 
 interface FastAuthContextType {
   loading: boolean

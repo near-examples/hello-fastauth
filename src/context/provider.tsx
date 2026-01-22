@@ -1,41 +1,34 @@
-import {
-  useState,
-  useEffect,
-  type ReactNode,
-} from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import {
   FastAuthClient,
   FastAuthSigner,
-  Auth0Provider,
-} from "@fast-auth/browser";
+} from "@fast-auth/browser-sdk";
+import { JavascriptProvider } from "@fast-auth/javascript-provider";
 import config from "@/auth_config";
-import { providers } from "near-api-js";
+import { JsonRpcProvider, Account } from "near-api-js";
 import { FastAuthContext } from "./useFastAuth";
-import { Account } from "@near-js/accounts";
 import { createAccount, recoverSignedTx } from "./relayer";
 
-const a0Provider = new Auth0Provider({
-  domain: config.domain,
-  clientId: config.clientId,
-  redirectUri: config.appOrigin,
-  audience: config.audience,
+const provider = new JsonRpcProvider({
+  url: "https://test.rpc.fastnear.com",
 });
 
 const fastAuth = new FastAuthClient(
-  a0Provider,
+  new JavascriptProvider({
+    domain: config.domain,
+    clientId: config.clientId,
+    audience: config.audience,
+  }),
   {
     networkId: "testnet",
-    provider: new providers.JsonRpcProvider({
-      url: "https://test.rpc.fastnear.com",
-    }),
+    // @ts-expect-error ignore the incompatibility
+    provider: provider,
   },
   {
     mpcContractId: config.mpcContractId,
     fastAuthContractId: config.fastAuthContractId,
   }
 );
-
-const provider = new providers.JsonRpcProvider({ url: "https://test.rpc.fastnear.com" });
 
 export function FastAuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
@@ -89,8 +82,13 @@ export function FastAuthProvider({ children }: { children: ReactNode }) {
       const signatureRequest = await fastAuthSigner.getSignatureRequest();
       if (signatureRequest.signPayload) {
         setProcessingTx(true);
+        const action = await fastAuthSigner.createSignAction(signatureRequest);
 
-        const signedTransaction = await recoverSignedTx(signatureRequest, provider);
+        const signedTransaction = await recoverSignedTx(
+          action,
+          signatureRequest.signPayload,
+          provider,
+        );
         await provider.sendTransaction(signedTransaction);
         setProcessingTx(false);
       }
