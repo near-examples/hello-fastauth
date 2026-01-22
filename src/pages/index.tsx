@@ -4,47 +4,79 @@ import { useEffect, useState, useCallback } from "react";
 import styles from "@/styles/app.module.css";
 
 import { HelloNearContract } from "@/config";
-import config from "@/auth_config";
 import { useFastAuth } from "@/context/useFastAuth";
-import { actionCreators } from "@near-js/transactions";
-import { NEAR } from "@near-js/tokens";
+import { actions, nearToYocto, teraToGas } from "near-api-js";
+import { NEAR } from "near-api-js/tokens";
+import { recoverSignedTx } from "@/context/relayer";
 
 export default function HelloNear() {
   const [greeting, setGreeting] = useState("loading...");
   const [newGreeting, setNewGreeting] = useState("");
-  const [isLoggedIn, setLoggedIn] = useState(false)
+  const [isLoggedIn, setLoggedIn] = useState(false);
   const [showSpinner, setShowSpinner] = useState(false);
   const [accountBalance, setAccountBalance] = useState("0");
 
-  const { publicKey, nearAccount, provider, fastAuthSigner, processingTx } = useFastAuth();
+  const { publicKey, nearAccount, provider, fastAuthSigner, processingTx } =
+    useFastAuth();
 
   const fetchGreeting = useCallback(async () => {
-    const greeting = await provider.callFunction(HelloNearContract, 'get_greeting', {}, { finality: "optimistic" })
+    const greeting = await provider.callFunction({
+      contractId: HelloNearContract,
+      method: "get_greeting",
+      args: {},
+      blockQuery: {
+        finality: "optimistic",
+      },
+    });
     console.log("Greeting from contract:", greeting);
-    setGreeting(greeting as string)
-  }, [provider])
+    setGreeting(greeting as string);
+  }, [provider]);
 
   const saveGreeting = async () => {
-    if (!nearAccount) return;
-    setShowSpinner(true)
+    if (!nearAccount || !publicKey) return;
+    setShowSpinner(true);
 
-    const tx = await nearAccount
-      .createTransaction(
-        HelloNearContract,
-        [actionCreators.functionCall('set_greeting', { greeting: newGreeting }, 30000000000000n)],
-        publicKey?.toString()!,
-      )
+    const tx = await nearAccount.createTransaction({
+      receiverId: HelloNearContract,
+      actions: [
+        actions.functionCall(
+          "set_greeting",
+          { greeting: newGreeting },
+          teraToGas(30),
+        ),
+      ],
+      publicKey: publicKey,
+    });
 
     await fastAuthSigner.requestTransactionSignature({
-      redirectUri: config.appOrigin,
       imageUrl:
         "https://media.licdn.com/dms/image/v2/D4D0BAQH5KL-Ge_0iug/company-logo_200_200/company-logo_200_200/0/1696280807541/peersyst_technology_logo?e=2147483647&v=beta&t=uFYvQ5g6HDoIprYhNNV_zC7tzlBkvmPRkWzuLuDpHtc",
       name: "Peersyst Technology",
       transaction: tx,
     });
 
-    setShowSpinner(false)
-  }
+    const signatureRequest = await fastAuthSigner.getSignatureRequest();
+    if (signatureRequest.signPayload) {
+      const action = await fastAuthSigner.createSignAction(signatureRequest, {
+        deposit: nearToYocto(0.01),
+      });
+
+      if (!action) {
+        throw new Error("Failed to create sign action");
+      }
+
+      const signedTx = await recoverSignedTx(
+        action,
+        signatureRequest.signPayload,
+        provider,
+      );
+      await provider.sendTransactionUntil(signedTx, "FINAL");
+
+      fetchGreeting();
+    }
+
+    setShowSpinner(false);
+  };
 
   useEffect(() => {
     setLoggedIn(!!nearAccount)
@@ -87,8 +119,7 @@ export default function HelloNear() {
               <p>
                 Balance: &nbsp;
                 <code className={styles.code}>
-                  {accountBalance.toString()}{" "}
-                  N
+                  {accountBalance.toString()} N
                 </code>
               </p>
             </>
